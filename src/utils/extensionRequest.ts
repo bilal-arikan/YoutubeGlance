@@ -5,9 +5,9 @@ export interface ExtensionResponse<T = unknown> {
 }
 
 /** Surface disconnected workers and bound requests that never reply. */
-export function extensionRequest<T>(message: object): Promise<ExtensionResponse<T>> {
+export function extensionRequest<T>(message: object, timeoutMs = 45000): Promise<ExtensionResponse<T>> {
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('The extension did not respond. Refresh the video and try again.')), 45000);
+    const timer = setTimeout(() => reject(new Error('The extension did not respond. Refresh the video and try again.')), timeoutMs);
     try {
       chrome.runtime.sendMessage(message, (response: ExtensionResponse<T> | undefined) => {
         clearTimeout(timer);

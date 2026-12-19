@@ -9,6 +9,7 @@
 
 import { waitForTabReady } from './tabReady';
 import { verifyPromptInTab } from './promptVerification';
+import { DeliveryOutcome, pasteIntoAIPlatform } from './aiPaste';
 
 interface MessagePayload {
   action: string;
@@ -464,7 +465,8 @@ async function handleExtractCaptions(
 }
 
 /**
- * Open AI platform tab, wait for page load, then auto-paste prompt text.
+ * Open the AI platform tab, wait for it to load, paste the prompt and,
+ * when auto-send is on, submit it.
  */
 async function handleOpenTabAndPaste(
   message: MessagePayload,
@@ -472,9 +474,11 @@ async function handleOpenTabAndPaste(
 ): Promise<void> {
   const url = message.url || 'https://chatgpt.com';
   const promptText = message.data?.promptText || '';
-  const autoSend = message.data?.autoSend || false;
-  const readAloud = message.data?.readAloud || false;
+  const autoSend = message.data?.autoSend === true;
+  const readAloud = message.data?.readAloud === true;
   const platform = message.data?.platform || 'chatgpt';
+  // Delivery can outlast the worker's idle timeout while the page uploads a long paste.
+  const keepAlive = setInterval(() => { chrome.runtime.getPlatformInfo?.().catch(() => {}); }, 20000);
 
   try {
     if (!promptText) throw new Error('The prompt is empty.');
@@ -486,456 +490,20 @@ async function handleOpenTabAndPaste(
       args: [promptText, autoSend, readAloud, platform],
       func: pasteIntoAIPlatform,
     });
-    if (!results.some(result => result.result === true)
-        && !await verifyPromptInTab(tab.id, promptText)) {
+    const outcome = results.map(result => result.result as DeliveryOutcome | undefined).find(Boolean);
+    if (outcome?.error) throw new Error(outcome.error);
+    if (!outcome?.pasted && !await verifyPromptInTab(tab.id, promptText)) {
       throw new Error('Could not confirm the prompt in the AI editor. Sign in and use the clipboard backup if needed.');
     }
-    sendResponse({ success: true });
+    if (autoSend && outcome?.pasted && !outcome.sent) {
+      throw new Error('The prompt was pasted but could not be sent. Press Enter in the AI tab.');
+    }
+    sendResponse({ success: true, data: { sent: outcome?.sent === true, mode: outcome?.mode } });
   } catch (error) {
     sendResponse({ success: false, error: error instanceof Error ? error.message : 'Could not paste into the AI page.' });
+  } finally {
+    clearInterval(keepAlive);
   }
-}
-/**
- * Universal paste function injected into any AI platform page.
- * Uses execCommand('insertText') for contenteditable editors (Tiptap/ProseMirror/Lexical)
- * to properly trigger framework state updates.
- */
-async function pasteIntoAIPlatform(text: string, autoSend: boolean, readAloud: boolean, platform: string): Promise<boolean> {
-
-  // ── Platform-specific selectors ──
-  // Selectors include both English and Turkish (and other locale) variants
-  const PLATFORM_CONFIG: Record<string, {
-    editorSelectors: string[];
-    sendSelectors: string[];
-    sendViaEnter?: boolean;
-    // Read Aloud: how to trigger TTS on the last AI response
-    readAloudMethod?: 'direct' | 'menu';
-    // For 'menu' method: first open this menu button, then click the menuitem
-    readAloudMenuSelectors?: string[];
-    readAloudSelectors?: string[];
-    // Selectors that indicate the AI is still generating (streaming)
-    streamingIndicatorSelectors?: string[];
-  }> = {
-    chatgpt: {
-      editorSelectors: [
-        '#prompt-textarea',
-        'div[contenteditable="true"].ProseMirror',
-        'div[id="prompt-textarea"]',
-      ],
-      sendSelectors: [
-        'button[data-testid="send-button"]',
-        'button[aria-label="Send prompt"]',
-        'button[aria-label*="prompt" i][data-testid]',
-        'form button[type="submit"]',
-      ],
-      // ChatGPT moved Read Aloud into "More actions" menu
-      readAloudMethod: 'menu',
-      readAloudMenuSelectors: [
-        'button[aria-label="More actions"]',
-        'button[aria-label*="action" i]',
-        'button[aria-label*="Daha fazla" i]',
-        'button[aria-label*="İşlem" i]',
-      ],
-      readAloudSelectors: [
-        'div[role="menuitem"][aria-label="Read aloud"]',
-        'div[role="menuitem"][aria-label*="Sesli oku" i]',
-        'div[role="menuitem"][aria-label*="Read aloud" i]',
-        '[role="menuitem"][data-testid*="voice"]',
-      ],
-      streamingIndicatorSelectors: [
-        'button[data-testid="stop-button"]',
-        'button[aria-label="Stop generating"]',
-        'button[aria-label*="Oluşturmayı durdur" i]',
-        'button[aria-label*="Stop" i]',
-      ],
-    },
-    claude: {
-      editorSelectors: [
-        'div[contenteditable="true"].ProseMirror',
-        'div[contenteditable="true"][data-placeholder]',
-        'fieldset div[contenteditable="true"]',
-        'div.ProseMirror[contenteditable="true"]',
-      ],
-      sendSelectors: [
-        'button[aria-label="Send Message"]',
-        'button[aria-label="Send message"]',
-        'button[aria-label*="Mesaj" i]',
-        'fieldset button:last-of-type',
-      ],
-      // Claude has no native read aloud — skip
-    },
-    gemini: {
-      editorSelectors: [
-        '.ql-editor.textarea',
-        'rich-textarea .ql-editor',
-        'rich-textarea div[contenteditable="true"]',
-        'div.ql-editor[role="textbox"]',
-        '.input-area div[contenteditable="true"]',
-      ],
-      sendSelectors: [
-        'button.send-button',
-        'button[aria-label="Mesaj gönder"]',
-        'button[aria-label="Send message"]',
-        'button[aria-label*="gönder" i]',
-        'button[aria-label*="Send" i]',
-      ],
-      readAloudMethod: 'direct',
-      readAloudSelectors: [
-        'button[aria-label="Dinle"]',
-        'button[aria-label="Listen"]',
-        'button[aria-label*="Dinle" i]',
-        'button[aria-label*="Listen" i]',
-        'button[mattooltip*="Dinle" i]',
-        'button[mattooltip*="Listen" i]',
-      ],
-      streamingIndicatorSelectors: [
-        'button[aria-label="Durdur"]',
-        'button[aria-label="Stop"]',
-        'button[aria-label*="Durdur" i]',
-        'button[aria-label*="Stop" i]',
-      ],
-    },
-    aistudio: {
-      editorSelectors: [
-        'textarea[aria-label*="prompt" i]',
-        'textarea[aria-label*="Type something" i]',
-        'textarea[aria-label*="istem" i]',
-        'ms-autosize-textarea textarea',
-        'textarea.text-input',
-        '.prompt-input textarea',
-        'div[contenteditable="true"]',
-        'textarea',
-      ],
-      sendSelectors: [
-        'button[aria-label="Run"]',
-        'button[aria-label*="Run" i]',
-        'button[aria-label*="Çalıştır" i]',
-        'button.run-button',
-        'button[mat-raised-button][color="primary"]',
-        'button[aria-label*="Send" i]',
-      ],
-      // AI Studio has no read aloud
-    },
-    grok: {
-      // Grok uses Tiptap/ProseMirror contenteditable + a hidden textarea
-      editorSelectors: [
-        'div.tiptap.ProseMirror[contenteditable="true"]',
-        'div.tiptap.ProseMirror',
-        'div[contenteditable="true"].ProseMirror',
-      ],
-      sendSelectors: [
-        'button[type="submit"][aria-label]',
-        'button[aria-label="Gönder"]',
-        'button[aria-label="Send"]',
-      ],
-      readAloudMethod: 'direct',
-      readAloudSelectors: [
-        'button[aria-label*="Sesli oku" i]',
-        'button[aria-label*="Read aloud" i]',
-        'button[aria-label*="Dinle" i]',
-        'button[aria-label*="Listen" i]',
-      ],
-      streamingIndicatorSelectors: [
-        'button[aria-label*="Durdur" i]',
-        'button[aria-label*="Stop" i]',
-      ],
-    },
-    deepseek: {
-      editorSelectors: [
-        'textarea#chat-input',
-        'textarea',
-      ],
-      sendSelectors: [],
-      sendViaEnter: true,
-      // DeepSeek has no read aloud
-    },
-    kimi: {
-      editorSelectors: [
-        'div.chat-input-editor[role="textbox"]',
-        'div.chat-input-editor',
-        'div[role="textbox"][contenteditable="true"]',
-      ],
-      sendSelectors: [
-        'div.send-button-container',
-      ],
-      // Kimi TTS support uncertain — skip
-    },
-    minimax: {
-      editorSelectors: [
-        'div.tiptap-editor[contenteditable="true"]',
-        'div.tiptap.ProseMirror.tiptap-editor',
-        'div.tiptap.ProseMirror',
-      ],
-      sendSelectors: [
-        '#input-send-icon',
-        'div[data-input-icon="true"]',
-      ],
-      // Minimax TTS support uncertain — skip
-    },
-  };
-
-  const config = PLATFORM_CONFIG[platform] || PLATFORM_CONFIG.chatgpt;
-
-  function findEditor(): HTMLElement | null {
-    for (const selector of config.editorSelectors) {
-      const el = document.querySelector(selector) as HTMLElement | null;
-      if (el) return el;
-    }
-    return null;
-  }
-
-  function findSendButton(): HTMLElement | null {
-    for (const selector of config.sendSelectors) {
-      const el = document.querySelector(selector) as HTMLElement | null;
-      if (el) return el;
-    }
-    return null;
-  }
-
-  /**
-   * Fill a contenteditable editor by simulating a clipboard paste event.
-   * execCommand('insertText') is extremely slow for large texts in ProseMirror/Tiptap
-   * because the framework processes each character. Paste event is instant.
-   */
-  function fillContentEditable(editor: HTMLElement): void {
-    editor.focus();
-    // Clear existing content
-    if (editor.textContent) {
-      document.execCommand('selectAll', false);
-      document.execCommand('delete', false);
-    }
-
-    // Simulate clipboard paste — this is handled natively by ProseMirror/Tiptap/Lexical
-    // and is orders of magnitude faster than insertText for large content
-    const dt = new DataTransfer();
-    dt.setData('text/plain', text);
-    const pasteEvent = new ClipboardEvent('paste', {
-      bubbles: true,
-      cancelable: true,
-      clipboardData: dt,
-    });
-    const handled = !editor.dispatchEvent(pasteEvent);
-
-    // If paste event wasn't handled by framework, fall back to insertText
-    if (!handled && !editor.textContent?.trim()) {
-      document.execCommand('insertText', false, text);
-    }
-
-    // Dispatch input event as backup for state sync
-    editor.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertFromPaste', data: text }));
-  }
-
-  /**
-   * Fill a textarea using native value setter (bypasses React controlled input).
-   */
-  function fillTextarea(textarea: HTMLTextAreaElement): void {
-    textarea.focus();
-    const nativeSetter = Object.getOwnPropertyDescriptor(
-      window.HTMLTextAreaElement.prototype, 'value'
-    )?.set;
-    if (nativeSetter) {
-      nativeSetter.call(textarea, text);
-    } else {
-      textarea.value = text;
-    }
-    textarea.dispatchEvent(new Event('input', { bubbles: true }));
-    textarea.dispatchEvent(new Event('change', { bubbles: true }));
-  }
-
-  function fillEditor(editor: HTMLElement): void {
-    if (editor.tagName === 'TEXTAREA') {
-      fillTextarea(editor as HTMLTextAreaElement);
-    } else {
-      fillContentEditable(editor);
-    }
-  }
-
-  function triggerSend(editor: HTMLElement): void {
-    if (config.sendViaEnter) {
-      // Send via Enter key (DeepSeek)
-      editor.dispatchEvent(new KeyboardEvent('keydown', {
-        key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true,
-      }));
-      return;
-    }
-
-    const sendBtn = findSendButton();
-    if (sendBtn) {
-      // Some send buttons are divs, not real buttons — check for disabled class
-      const isDisabled = sendBtn.classList.contains('disabled')
-        || sendBtn.classList.contains('cursor-not-allowed')
-        || sendBtn.hasAttribute('disabled')
-        || sendBtn.getAttribute('aria-disabled') === 'true';
-
-      if (!isDisabled) {
-        sendBtn.click();
-      } else {
-        // Retry after a short delay (editor state may need time to update)
-        setTimeout(() => {
-          const btn = findSendButton();
-          if (btn) btn.click();
-        }, 800);
-      }
-    }
-  }
-
-  /**
-   * Wait for the AI to finish generating its response, then trigger Read Aloud.
-   * Supports two methods:
-   * - 'direct': Click the read aloud button directly
-   * - 'menu': Open a "More actions" menu first, then click the menuitem inside
-   */
-  function waitForResponseAndReadAloud(): void {
-    const streamingSelectors = config.streamingIndicatorSelectors || [];
-    const readAloudSelectors = config.readAloudSelectors || [];
-    const readAloudMethod = config.readAloudMethod || 'direct';
-    const menuSelectors = config.readAloudMenuSelectors || [];
-
-    // No TTS support for this platform
-    if (readAloudSelectors.length === 0) return;
-
-    function isStillStreaming(): boolean {
-      for (const sel of streamingSelectors) {
-        if (document.querySelector(sel)) return true;
-      }
-      return false;
-    }
-
-    function findLastElement(selectors: string[]): HTMLElement | null {
-      for (const sel of selectors) {
-        const els = document.querySelectorAll(sel);
-        if (els.length > 0) {
-          return els[els.length - 1] as HTMLElement;
-        }
-      }
-      return null;
-    }
-
-    function triggerReadAloud(): void {
-      if (readAloudMethod === 'menu') {
-        // ChatGPT-style: buttons are hidden until hover on the response container
-        // First, hover over the last assistant message to reveal action buttons
-        const lastMsg = document.querySelector('[data-message-author-role="assistant"]:last-of-type')
-          || document.querySelector('[data-testid*="conversation-turn"]:last-of-type')
-          || document.querySelector('article:last-of-type');
-        if (lastMsg) {
-          lastMsg.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
-          lastMsg.dispatchEvent(new MouseEvent('mouseenter', { bubbles: true }));
-        }
-
-        // Wait for hover to reveal buttons, then find "More actions"
-        setTimeout(() => {
-          const menuBtn = findLastElement(menuSelectors);
-          if (!menuBtn) return;
-
-          menuBtn.click();
-          // Wait for menu to render, then click "Read aloud"
-          setTimeout(() => {
-            const readAloudItem = findLastElement(readAloudSelectors);
-            if (readAloudItem) {
-              readAloudItem.click();
-            }
-          }, 600);
-        }, 500);
-      } else {
-        // Direct click — for Gemini/Grok style
-        // First hover on last response to reveal buttons if needed
-        const lastResponse = document.querySelector('.model-response-text:last-of-type')
-          || document.querySelector('[data-message-id]:last-of-type')
-          || document.querySelector('.response-container:last-of-type');
-        if (lastResponse) {
-          lastResponse.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
-          lastResponse.dispatchEvent(new MouseEvent('mouseenter', { bubbles: true }));
-        }
-
-        setTimeout(() => {
-          const btn = findLastElement(readAloudSelectors);
-          if (btn) btn.click();
-        }, 500);
-      }
-    }
-
-    // Wait for streaming to start first (give it some time after send)
-    let waitForStart = 0;
-    const startCheck = setInterval(() => {
-      waitForStart++;
-      if (isStillStreaming()) {
-        clearInterval(startCheck);
-        pollForCompletion();
-      } else if (waitForStart >= 15) {
-        clearInterval(startCheck);
-        // Streaming never started — try anyway
-        setTimeout(triggerReadAloud, 2000);
-      }
-    }, 1000);
-
-    function pollForCompletion(): void {
-      let stableCount = 0;
-      const completionCheck = setInterval(() => {
-        if (!isStillStreaming()) {
-          stableCount++;
-          // Wait for 2 consecutive non-streaming checks (2s stable)
-          if (stableCount >= 2) {
-            clearInterval(completionCheck);
-            // Delay for UI to render action buttons
-            setTimeout(triggerReadAloud, 1500);
-          }
-        } else {
-          stableCount = 0;
-        }
-      }, 1000);
-
-      // Safety timeout: stop after 5 minutes
-      setTimeout(() => clearInterval(completionCheck), 300000);
-    }
-  }
-
-  function tryPaste(): boolean {
-    const editor = findEditor();
-    if (!editor) return false;
-
-    fillEditor(editor);
-
-    const inserted = editor.tagName === 'TEXTAREA'
-      ? (editor as HTMLTextAreaElement).value
-      : editor.innerText || editor.textContent || '';
-    const normalize = (value: string) => value.replace(/\s+/g, ' ').trim();
-    if (normalize(inserted) !== normalize(text)) {
-      throw new Error('The AI editor did not accept the full prompt. Use the clipboard backup or try again.');
-    }
-
-    if (autoSend) {
-      // Wait for framework state to catch up before sending
-      setTimeout(() => {
-        triggerSend(editor);
-        // If read aloud is enabled, wait for response and trigger TTS
-        if (readAloud) {
-          setTimeout(() => waitForResponseAndReadAloud(), 1000);
-        }
-      }, 600);
-    }
-
-    return true;
-  }
-
-  // Try immediately, then retry a few times if editor isn't ready
-  if (tryPaste()) return true;
-  return new Promise((resolve, reject) => {
-    let attempts = 0;
-    const interval = setInterval(() => {
-      try {
-        attempts++;
-        const pasted = tryPaste();
-        if (pasted || attempts >= 15) {
-          clearInterval(interval);
-          resolve(pasted);
-        }
-      } catch (error) {
-        clearInterval(interval);
-        reject(error);
-      }
-    }, 1000);
-  });
 }
 
 chrome.runtime.onInstalled.addListener(() => {});

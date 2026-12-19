@@ -1,7 +1,7 @@
 # Chrome Web Store yayın hazırlığı
 
 28 Eylül 2026: Kullanıcı mağaza başvurusunu incelemeye gönderdiğini bildirdi.
-Hazırlanan son sürüm 0.0.4'tür. Mağaza onayı henüz doğrulanmadı.
+Hazırlanan son sürüm 0.0.5'tir. Mağaza onayı henüz doğrulanmadı.
 
 Mağaza bağlantısı: [YoutubeGlance](https://chromewebstore.google.com/detail/bnmelfbenpookpgolmnaiipmicmfbbpb).
 
@@ -9,8 +9,9 @@ Mağaza bağlantısı: [YoutubeGlance](https://chromewebstore.google.com/detail/
 
 - Derleme başarılı.
 - TypeScript denetimi başarılı.
-- On bir test grubundaki 67 test başarılı.
-- Canlı test ve düzeltme ayrıntıları: [0.0.4 doğrulama raporu](DOGRULAMA-0.0.4.md).
+- On iki test grubundaki 82 test başarılı.
+- Canlı test ve düzeltme ayrıntıları: [0.0.5 doğrulama raporu](DOGRULAMA-0.0.5.md),
+  önceki sürüm için [0.0.4 doğrulama raporu](DOGRULAMA-0.0.4.md).
 
 ## Paketleme
 

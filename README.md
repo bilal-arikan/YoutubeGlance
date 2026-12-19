@@ -15,9 +15,9 @@ Chrome Extension that extracts YouTube video captions and generates AI-ready sum
 - Extract captions from YouTube videos with timestamps
 - Support for 15 languages
 - 8 AI platform support (ChatGPT, Claude, Gemini, AI Studio, Grok, DeepSeek, Kimi, Minimax)
-- Auto-paste into AI platforms
+- Auto-paste into AI platforms (long transcripts may appear as a "Pasted text" attachment on ChatGPT and Claude)
 - Customizable prompt templates
-- Auto-send option
+- Auto-send (on by default, can be turned off in the popup)
 - Copy prompt to clipboard
 
 ## Prerequisites

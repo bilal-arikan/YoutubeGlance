@@ -60,7 +60,7 @@ class PopupUI {
     promptText: null,
     selectedPreset: 'short',
     customTemplate: getPresetById('custom')!.template,
-    autoSend: false,
+    autoSend: true,
     readAloud: false,
     selectedPlatform: 'chatgpt',
   };
