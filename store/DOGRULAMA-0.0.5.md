@@ -72,4 +72,5 @@ Chrome'daki kurulum mağaza sürümüdür (`bnmelfbenpookpgolmnaiipmicmfbbpb`);
 
 SHA-256: `120DD13102796CEFA44A2BC636E6D6D9D2EE3DDFD23B5587EBBE2C7E7912E524`
 
-Bu çalışma mağazaya yükleme veya yayına alma içermez.
+19 Aralık 2026'da bu paket mevcut mağaza öğesine yüklendi ve incelemeye
+gönderildi (panelde "İncelemeyi bekliyor"). Onay henüz doğrulanmadı.

@@ -11,5 +11,5 @@
     "host_permissions": "Access YouTube to extract the current video's captions and supported AI websites to insert the user's generated prompt and optionally submit it. The current manifest includes additional domain patterns that should be reviewed for necessity before submission."
   },
   "store_url": "https://chromewebstore.google.com/detail/bnmelfbenpookpgolmnaiipmicmfbbpb",
-  "status": "Submitted for review on 2026-09-28, as reported by the developer. Approval and public availability have not been verified."
+  "status": "0.0.5 uploaded to the existing item and submitted for review on 2026-12-19; the developer dashboard shows 'Pending review' and 0.0.4 stays published until approval. Approval has not been verified. The live store description is currently only the one-line summary, not the description above."
 }
