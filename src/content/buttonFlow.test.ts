@@ -31,6 +31,14 @@ describe('Player button flow', () => {
     expect(document.getElementById('yt-glance-btn')!.dataset.loading).toBe('false');
   });
 
+  it('sends automatically unless the user turned auto-send off', async () => {
+    (chrome.storage.local.get as jest.Mock).mockResolvedValue({ selectedPlatform: 'gemini' });
+    document.getElementById('yt-glance-btn')!.click();
+    await flush();
+    const delivery = sendMessage.mock.calls.find(([message]) => message.action === 'openTabAndPaste')![0];
+    expect(delivery.data.autoSend).toBe(true);
+  });
+
   it('discards captions if the user changes videos while extraction is pending', async () => {
     let reply: Function | undefined;
     sendMessage.mockImplementation((_message, callback) => { reply = callback; });

@@ -133,7 +133,7 @@ function attachClickHandler(btn: HTMLButtonElement): void {
       }
       const promptText = generatePromptFromTemplate(template, response.data, LANGUAGE_NAMES[lang] || 'English');
       const copied = await deliverPrompt(PLATFORM_URLS[platform] || PLATFORM_URLS.chatgpt, {
-        promptText, platform, autoSend: result.autoSend === true, readAloud: result.readAloud === true,
+        promptText, platform, autoSend: result.autoSend !== false, readAloud: result.readAloud === true,
       });
       showPlayerNotification(copied ? 'AI tab opened. Prompt copied as a backup.' : 'AI tab opened. Clipboard backup unavailable.', 'success');
     } catch (error) {
